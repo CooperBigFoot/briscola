@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Beppe, Easy AI bot">
+  <circle cx="80" cy="80" r="74" fill="#E8F0E2" stroke="#191915" stroke-width="6"/>
+  <ellipse cx="80" cy="144" rx="52" ry="26" fill="#2A7A4B" stroke="#191915" stroke-width="5"/>
+  <g transform="translate(80 86)">
+    <path d="M-26 -24 C-32 -62 32 -62 26 -24 C22 2 18 28 0 32 C-18 28 -22 2 -26 -24 Z" fill="#3B8E4A" stroke="#191915" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M-14 -14 Q0 -40 14 -14 Q8 -8 0 -16 Q-8 -8 -14 -14 Z" fill="#F2C14E" stroke="#191915" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="-12" y="24" width="24" height="24" rx="6" fill="#D97550" stroke="#191915" stroke-width="4.5"/>
+    <ellipse cx="-9" cy="-4" rx="5" ry="7" fill="#191915"/>
+    <ellipse cx="9" cy="-4" rx="5" ry="7" fill="#191915"/>
+    <circle cx="-7" cy="-7" r="2" fill="#FFF9EC"/>
+    <circle cx="11" cy="-7" r="2" fill="#FFF9EC"/>
+    <path d="M-11 9 Q0 22 11 9" fill="none" stroke="#191915" stroke-width="4" stroke-linecap="round"/>
+    <path d="M-32 -44 L-4 -58 L28 -40 L-10 -32 Z" fill="#F2C14E" stroke="#191915" stroke-width="4.5" stroke-linejoin="round"/>
+    <circle cx="-30" cy="-44" r="5" fill="#D97550" stroke="#191915" stroke-width="3"/>
+  </g>
+</svg>
