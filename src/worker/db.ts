@@ -605,46 +605,64 @@ export async function submitFeedback(
 ): Promise<SubmitFeedbackResult> {
   const now = input.now ?? Date.now();
   const windowStart = now - FEEDBACK_RATE_LIMIT_WINDOW_MS;
+  const id = crypto.randomUUID();
+  const contextJson = JSON.stringify(input.context);
 
-  const ipCountRow = await db
-    .prepare(`SELECT COUNT(*) AS cnt FROM feedback WHERE ip_hash = ? AND created_at >= ?`)
-    .bind(input.ipHash, windowStart)
-    .first<{ cnt: number }>();
+  const result = input.profileId
+    ? await db
+        .prepare(
+          `INSERT INTO feedback (
+            id, category, message, contact, profile_id, nickname, ip_hash, context_json, created_at
+          )
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM feedback WHERE ip_hash = ? AND created_at >= ?) < ?
+            AND (SELECT COUNT(*) FROM feedback WHERE profile_id = ? AND created_at >= ?) < ?`
+        )
+        .bind(
+          id,
+          input.category,
+          input.message,
+          input.contact,
+          input.profileId,
+          input.nickname,
+          input.ipHash,
+          contextJson,
+          now,
+          input.ipHash,
+          windowStart,
+          FEEDBACK_RATE_LIMIT_PER_HOUR,
+          input.profileId,
+          windowStart,
+          FEEDBACK_RATE_LIMIT_PER_HOUR
+        )
+        .run()
+    : await db
+        .prepare(
+          `INSERT INTO feedback (
+            id, category, message, contact, profile_id, nickname, ip_hash, context_json, created_at
+          )
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM feedback WHERE ip_hash = ? AND created_at >= ?) < ?`
+        )
+        .bind(
+          id,
+          input.category,
+          input.message,
+          input.contact,
+          null,
+          input.nickname,
+          input.ipHash,
+          contextJson,
+          now,
+          input.ipHash,
+          windowStart,
+          FEEDBACK_RATE_LIMIT_PER_HOUR
+        )
+        .run();
 
-  if (Number(ipCountRow?.cnt ?? 0) >= FEEDBACK_RATE_LIMIT_PER_HOUR) {
+  if ((result.meta?.changes ?? 0) === 0) {
     return { ok: false, reason: "rate_limited" };
   }
-
-  if (input.profileId) {
-    const profileCountRow = await db
-      .prepare(`SELECT COUNT(*) AS cnt FROM feedback WHERE profile_id = ? AND created_at >= ?`)
-      .bind(input.profileId, windowStart)
-      .first<{ cnt: number }>();
-
-    if (Number(profileCountRow?.cnt ?? 0) >= FEEDBACK_RATE_LIMIT_PER_HOUR) {
-      return { ok: false, reason: "rate_limited" };
-    }
-  }
-
-  const id = crypto.randomUUID();
-  await db
-    .prepare(
-      `INSERT INTO feedback (
-        id, category, message, contact, profile_id, nickname, ip_hash, context_json, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .bind(
-      id,
-      input.category,
-      input.message,
-      input.contact,
-      input.profileId,
-      input.nickname,
-      input.ipHash,
-      JSON.stringify(input.context),
-      now
-    )
-    .run();
 
   return { ok: true, id };
 }

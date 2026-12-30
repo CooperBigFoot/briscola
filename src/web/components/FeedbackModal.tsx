@@ -200,7 +200,9 @@ export function FeedbackModal({
               name="website"
               className="hp-field"
               tabIndex={-1}
-              autoComplete="off"
+              autoComplete="nope"
+              data-1p-ignore="true"
+              data-lpignore="true"
               aria-hidden="true"
               value={website}
               onChange={(e) => setWebsite(e.target.value)}

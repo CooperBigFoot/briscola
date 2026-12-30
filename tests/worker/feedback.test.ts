@@ -292,4 +292,33 @@ describe("POST /api/feedback", () => {
     );
     expect(allowedAgain.status).toBe(201);
   });
+
+  it("caps concurrent burst submissions atomically at the hourly limit", async () => {
+    const db = createTestD1();
+    const env = createWorkerEnv(db);
+    const guest = await createGuestProfile(db, { nickname: "BurstPlayer" });
+
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, (_, idx) =>
+        worker.fetch(
+          postFeedback(
+            {
+              category: "bug",
+              message: `Concurrent submission #${idx + 1}`
+            },
+            { token: guest.token, ip: "203.0.113.88" }
+          ),
+          env
+        )
+      )
+    );
+
+    const createdCount = responses.filter((r) => r.status === 201).length;
+    const rateLimitedCount = responses.filter((r) => r.status === 429).length;
+    expect(createdCount).toBe(5);
+    expect(rateLimitedCount).toBe(3);
+
+    const row = await db.prepare("SELECT COUNT(*) AS cnt FROM feedback").first<{ cnt: number }>();
+    expect(row?.cnt).toBe(5);
+  });
 });
