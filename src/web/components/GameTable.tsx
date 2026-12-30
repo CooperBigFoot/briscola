@@ -39,6 +39,7 @@ interface GameTableProps {
   onToggleMute: () => void;
   onLocaleChange: (locale: Locale) => void;
   onOpenRules: () => void;
+  onOpenFeedback: () => void;
 }
 
 const SUIT_LABEL: Record<PlayerView["trumpSuit"], { it: string; en: string }> = {
@@ -76,7 +77,8 @@ export function GameTable({
   onSendEmote,
   onToggleMute,
   onLocaleChange,
-  onOpenRules
+  onOpenRules,
+  onOpenFeedback
 }: GameTableProps) {
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -305,6 +307,16 @@ export function GameTable({
                   }}
                 >
                   {t(locale, "landing.rules")}
+                </button>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    onOpenFeedback();
+                    setMenuOpen(false);
+                  }}
+                >
+                  {t(locale, "landing.feedback")}
                 </button>
                 <button
                   type="button"

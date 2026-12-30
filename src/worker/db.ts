@@ -7,6 +7,12 @@ import {
   getWeekKeyUtc
 } from "../shared/elo";
 import {
+  FEEDBACK_RATE_LIMIT_PER_HOUR,
+  FEEDBACK_RATE_LIMIT_WINDOW_MS,
+  type FeedbackCategory,
+  type FeedbackContext
+} from "../shared/feedback";
+import {
   AVATAR_IDS,
   isValidAvatar,
   sanitizeNickname,
@@ -576,4 +582,69 @@ export async function getLeaderboard(
     entries,
     me
   };
+}
+
+export interface SubmitFeedbackInput {
+  category: FeedbackCategory;
+  message: string;
+  contact: string | null;
+  profileId: string | null;
+  nickname: string | null;
+  ipHash: string;
+  context: FeedbackContext;
+  now?: number;
+}
+
+export type SubmitFeedbackResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "rate_limited" };
+
+export async function submitFeedback(
+  db: D1Database,
+  input: SubmitFeedbackInput
+): Promise<SubmitFeedbackResult> {
+  const now = input.now ?? Date.now();
+  const windowStart = now - FEEDBACK_RATE_LIMIT_WINDOW_MS;
+
+  const ipCountRow = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM feedback WHERE ip_hash = ? AND created_at >= ?`)
+    .bind(input.ipHash, windowStart)
+    .first<{ cnt: number }>();
+
+  if (Number(ipCountRow?.cnt ?? 0) >= FEEDBACK_RATE_LIMIT_PER_HOUR) {
+    return { ok: false, reason: "rate_limited" };
+  }
+
+  if (input.profileId) {
+    const profileCountRow = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM feedback WHERE profile_id = ? AND created_at >= ?`)
+      .bind(input.profileId, windowStart)
+      .first<{ cnt: number }>();
+
+    if (Number(profileCountRow?.cnt ?? 0) >= FEEDBACK_RATE_LIMIT_PER_HOUR) {
+      return { ok: false, reason: "rate_limited" };
+    }
+  }
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO feedback (
+        id, category, message, contact, profile_id, nickname, ip_hash, context_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      id,
+      input.category,
+      input.message,
+      input.contact,
+      input.profileId,
+      input.nickname,
+      input.ipHash,
+      JSON.stringify(input.context),
+      now
+    )
+    .run();
+
+  return { ok: true, id };
 }
