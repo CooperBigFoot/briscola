@@ -421,8 +421,14 @@ export class GameRoomDO {
           if (state.mode === "ranked") {
             await this.settleRankedIfNeeded(state, "completed", now);
           }
+          if (!state.seats.some((s) => s?.connected)) {
+            state.idleCleanupAt = now + IDLE_CLEANUP_MS;
+          }
         } else if (state.match.phase === "hand_end") {
           state.turnDeadlineAt = null;
+          if (!state.seats.some((s) => s?.connected)) {
+            state.idleCleanupAt = now + IDLE_CLEANUP_MS;
+          }
         } else {
           state.turnDeadlineAt = now + this.turnTimeoutMs(state);
         }
@@ -686,6 +692,24 @@ export class GameRoomDO {
       state.seats[seatIdx]!.rematchAccepted = true;
       const allAccepted = state.seats.every((s) => s !== null && s.rematchAccepted);
       if (allAccepted) {
+        if (!state.eloSettled) {
+          await this.settleRankedIfNeeded(state, state.eloReason ?? "completed", now);
+          if (!state.eloSettled) {
+            state.seats.forEach((s) => {
+              if (s) s.rematchAccepted = false;
+            });
+            this.saveState(state);
+            this.broadcastSnapshot(state);
+            await this.syncAlarm(state);
+            sendJson(ws, {
+              type: "error",
+              code: "SETTLEMENT_PENDING",
+              message: "Previous match is still settling"
+            });
+            return;
+          }
+        }
+
         const profileIds = state.seats.map((s) => s!.profileId);
         let rematchReserved = false;
         try {
@@ -786,7 +810,12 @@ export class GameRoomDO {
             if (s) s.isHost = s.profileId === state.hostProfileId;
           });
         }
-        if (state.seats.every((s) => s === null) && state.status !== "playing") {
+        if (state.seats.every((s) => s === null)) {
+          if (state.status === "playing") {
+            state.status = "finished";
+            state.turnDeadlineAt = null;
+            state.trickResolveAt = null;
+          }
           state.idleCleanupAt = now + IDLE_CLEANUP_MS;
         }
         this.saveState(state);

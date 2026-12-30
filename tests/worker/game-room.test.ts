@@ -290,6 +290,12 @@ describe("GameRoomDO authoritative multiplayer", () => {
     await room.handleMessage(s1 as unknown as WebSocket, JSON.stringify({ type: "leave_table" }), t0 + 10);
     expect(mmCalls.filter((c) => c.path.includes("ranked-finished"))).toHaveLength(0);
 
+    await room.handleMessage(s1 as unknown as WebSocket, JSON.stringify({ type: "request_rematch" }), t0 + 20);
+    await room.handleMessage(s2 as unknown as WebSocket, JSON.stringify({ type: "request_rematch" }), t0 + 30);
+    expect(lastSnapshot(s2).status).toBe("finished");
+    expect(mmCalls.filter((c) => c.path.includes("start-rematch"))).toHaveLength(0);
+    expect(s2.last<RoomServerMessage>()).toMatchObject({ type: "error", code: "SETTLEMENT_PENDING" });
+
     failDb = false;
     await room.runTick(t0 + 6_000);
     expect(mmCalls.filter((c) => c.path.includes("ranked-finished"))).toHaveLength(1);
@@ -298,6 +304,26 @@ describe("GameRoomDO authoritative multiplayer", () => {
     await room.handleMessage(s1 as unknown as WebSocket, JSON.stringify({ type: "request_rematch" }), t0 + 7_000);
     await room.handleMessage(s2 as unknown as WebSocket, JSON.stringify({ type: "request_rematch" }), t0 + 7_100);
     expect(mmCalls.filter((c) => c.path.includes("start-rematch"))).toHaveLength(1);
+  });
+
+  it("schedules cleanup when all players leave a private match mid-hand", async () => {
+    const db = createTestD1();
+    const { state, room } = makeRoom(db);
+    const t0 = 9_000_000;
+    await room.initPrivate("EMPTY1", { profileId: "u0", nickname: "Host", avatar: "moka", elo: 1000 }, t0);
+    const s0 = new FakeSocket();
+    const s1 = new FakeSocket();
+    await room.connectSocket(s0 as unknown as WebSocket, { profileId: "u0", nickname: "Host", avatar: "moka", elo: 1000 });
+    await room.connectSocket(s1 as unknown as WebSocket, { profileId: "u1", nickname: "Guest", avatar: "coin", elo: 1000 });
+    await room.handleMessage(s0 as unknown as WebSocket, JSON.stringify({ type: "start_game" }), t0 + 10);
+
+    await room.handleMessage(s0 as unknown as WebSocket, JSON.stringify({ type: "leave_table" }), t0 + 20);
+    await room.handleMessage(s1 as unknown as WebSocket, JSON.stringify({ type: "leave_table" }), t0 + 30);
+
+    expect(state.alarmAt).not.toBeNull();
+    await room.runTick(t0 + 30 + 60 * 60 * 1000);
+    const rows = state.storage.sql.exec("SELECT data FROM room_state WHERE id = 1").toArray();
+    expect(rows).toHaveLength(0);
   });
 
   it("decodes percent-encoded non-ASCII nicknames cleanly in WebSocket upgrades", async () => {

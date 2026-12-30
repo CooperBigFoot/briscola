@@ -121,7 +121,9 @@ export function GameTable({
     view.phase === "trick_end"
       ? view.lastTrick
         ? (() => {
-            const wName = seats.find((s) => s.seatIndex === view.lastTrick!.winner)?.nickname ?? "";
+            const wName =
+              seats.find((s) => s.seatIndex === view.lastTrick!.winner)?.nickname ??
+              t(locale, "table.disconnected");
             return view.lastTrick.points > 0
               ? t(locale, "table.trickWonPoints", { name: wName, points: view.lastTrick.points })
               : t(locale, "table.trickWon", { name: wName });
@@ -130,7 +132,9 @@ export function GameTable({
       : view.currentTurn === mySeat
         ? t(locale, "turn.you")
         : t(locale, "turn.opponent", {
-            name: seats.find((s) => s.seatIndex === view.currentTurn)?.nickname ?? ""
+            name:
+              seats.find((s) => s.seatIndex === view.currentTurn)?.nickname ??
+              t(locale, "table.disconnected")
           });
 
   const trickToRender =
@@ -370,7 +374,8 @@ export function GameTable({
               const actorName =
                 play.seatIndex === mySeat
                   ? t(locale, "table.you")
-                  : seats.find((s) => s.seatIndex === play.seatIndex)?.nickname ?? "";
+                  : seats.find((s) => s.seatIndex === play.seatIndex)?.nickname ??
+                    t(locale, "table.disconnected");
               return (
                 <div
                   key={`${play.seatIndex}-${play.card.id}`}
