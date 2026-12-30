@@ -7,6 +7,12 @@ import {
   getWeekKeyUtc
 } from "../shared/elo";
 import {
+  FEEDBACK_RATE_LIMIT_PER_HOUR,
+  FEEDBACK_RATE_LIMIT_WINDOW_MS,
+  type FeedbackCategory,
+  type FeedbackContext
+} from "../shared/feedback";
+import {
   AVATAR_IDS,
   isValidAvatar,
   sanitizeNickname,
@@ -576,4 +582,87 @@ export async function getLeaderboard(
     entries,
     me
   };
+}
+
+export interface SubmitFeedbackInput {
+  category: FeedbackCategory;
+  message: string;
+  contact: string | null;
+  profileId: string | null;
+  nickname: string | null;
+  ipHash: string;
+  context: FeedbackContext;
+  now?: number;
+}
+
+export type SubmitFeedbackResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: "rate_limited" };
+
+export async function submitFeedback(
+  db: D1Database,
+  input: SubmitFeedbackInput
+): Promise<SubmitFeedbackResult> {
+  const now = input.now ?? Date.now();
+  const windowStart = now - FEEDBACK_RATE_LIMIT_WINDOW_MS;
+  const id = crypto.randomUUID();
+  const contextJson = JSON.stringify(input.context);
+
+  const result = input.profileId
+    ? await db
+        .prepare(
+          `INSERT INTO feedback (
+            id, category, message, contact, profile_id, nickname, ip_hash, context_json, created_at
+          )
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM feedback WHERE ip_hash = ? AND created_at >= ?) < ?
+            AND (SELECT COUNT(*) FROM feedback WHERE profile_id = ? AND created_at >= ?) < ?`
+        )
+        .bind(
+          id,
+          input.category,
+          input.message,
+          input.contact,
+          input.profileId,
+          input.nickname,
+          input.ipHash,
+          contextJson,
+          now,
+          input.ipHash,
+          windowStart,
+          FEEDBACK_RATE_LIMIT_PER_HOUR,
+          input.profileId,
+          windowStart,
+          FEEDBACK_RATE_LIMIT_PER_HOUR
+        )
+        .run()
+    : await db
+        .prepare(
+          `INSERT INTO feedback (
+            id, category, message, contact, profile_id, nickname, ip_hash, context_json, created_at
+          )
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM feedback WHERE ip_hash = ? AND created_at >= ?) < ?`
+        )
+        .bind(
+          id,
+          input.category,
+          input.message,
+          input.contact,
+          null,
+          input.nickname,
+          input.ipHash,
+          contextJson,
+          now,
+          input.ipHash,
+          windowStart,
+          FEEDBACK_RATE_LIMIT_PER_HOUR
+        )
+        .run();
+
+  if ((result.meta?.changes ?? 0) === 0) {
+    return { ok: false, reason: "rate_limited" };
+  }
+
+  return { ok: true, id };
 }

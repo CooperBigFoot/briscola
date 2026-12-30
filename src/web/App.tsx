@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BOT_PROFILES } from "../shared/ai";
+import type { FeedbackContext } from "../shared/feedback";
 import { t, type Locale } from "../shared/i18n";
 import {
   getAvatarPath,
@@ -12,6 +13,7 @@ import {
   type RoomSnapshot
 } from "../shared/protocol";
 import { loadMutedPreference, playSound, saveMutedPreference } from "./audio";
+import { FeedbackModal } from "./components/FeedbackModal";
 import { GameTable, type ActiveEmote, type TableSeatDisplay } from "./components/GameTable";
 import { LandingView } from "./components/LandingView";
 import { LeaderboardView } from "./components/LeaderboardView";
@@ -56,6 +58,7 @@ export function App() {
   const [showSoloModal, setShowSoloModal] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [creatingRoom, setCreatingRoom] = useState(false);
 
   const [queueElo, setQueueElo] = useState(1000);
@@ -340,6 +343,7 @@ export function App() {
         onToggleMute={handleToggleMute}
         onLocaleChange={handleLocaleChange}
         onOpenRules={() => setShowRulesModal(true)}
+        onOpenFeedback={() => setShowFeedbackModal(true)}
       />
     );
   };
@@ -449,6 +453,7 @@ export function App() {
         onToggleMute={handleToggleMute}
         onLocaleChange={handleLocaleChange}
         onOpenRules={() => setShowRulesModal(true)}
+        onOpenFeedback={() => setShowFeedbackModal(true)}
       />
     );
   };
@@ -475,6 +480,7 @@ export function App() {
             onOpenSolo={() => setShowSoloModal(true)}
             onOpenLeaderboard={() => navigate({ name: "leaderboard" }, "/")}
             onOpenRules={() => setShowRulesModal(true)}
+            onOpenFeedback={() => setShowFeedbackModal(true)}
           />
         </div>
       )}
@@ -549,6 +555,40 @@ export function App() {
           onClose={() => setShowProfileModal(false)}
         />
       )}
+
+      {showFeedbackModal && (
+        <FeedbackModal
+          locale={locale}
+          token={token}
+          context={buildFeedbackContext(screen, solo.view?.phase, roomSnapshot)}
+          onClose={() => setShowFeedbackModal(false)}
+        />
+      )}
     </>
   );
+}
+
+function buildFeedbackContext(
+  screen: RouteScreen,
+  soloPhase: string | undefined,
+  roomSnapshot: RoomSnapshot | null
+): FeedbackContext {
+  if (screen.name === "solo") {
+    return {
+      screen: "solo",
+      gameMode: "solo",
+      gamePhase: soloPhase
+    };
+  }
+  if (screen.name === "room") {
+    return {
+      screen: "room",
+      gameMode: roomSnapshot?.mode,
+      roomCode: roomSnapshot?.roomCode ?? screen.roomCode,
+      gamePhase: roomSnapshot?.game?.phase ?? roomSnapshot?.status
+    };
+  }
+  return {
+    screen: screen.name
+  };
 }

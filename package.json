@@ -13,6 +13,7 @@
     "build": "vite build",
     "db:migrate:local": "wrangler d1 migrations apply briscola-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply briscola-db --remote",
+    "feedback:list": "wrangler d1 execute briscola-db --remote --command \"SELECT substr(id, 1, 8) AS id, datetime(created_at / 1000, 'unixepoch') AS created_utc, category, COALESCE(nickname, 'anonymous') AS player, COALESCE(contact, '') AS contact, message, context_json FROM feedback ORDER BY created_at DESC LIMIT 50;\"",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

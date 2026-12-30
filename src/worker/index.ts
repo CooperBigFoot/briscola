@@ -1,8 +1,18 @@
 import {
+  FEEDBACK_CONTACT_MAX_LENGTH,
+  FEEDBACK_MESSAGE_MAX_LENGTH,
+  FEEDBACK_MESSAGE_MIN_LENGTH,
+  isValidFeedbackCategory,
+  isValidFeedbackGameMode,
+  type FeedbackContext
+} from "../shared/feedback";
+import {
   createGuestProfile,
   generateRoomCode,
   getLeaderboard,
   getProfileByToken,
+  sha256Hex,
+  submitFeedback,
   transferProfileByCode,
   updateProfile
 } from "./db";
@@ -28,6 +38,71 @@ function jsonError(status: number, code: string, message: string): Response {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function extractClientIp(request: Request): string {
+  const cfIp = request.headers.get("CF-Connecting-IP")?.trim();
+  if (cfIp) return cfIp;
+  const forwarded = request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  return "local-anonymous";
+}
+
+function sanitizeFeedbackContext(
+  rawContext: unknown,
+  headerUserAgent: string | null
+): FeedbackContext {
+  const context: FeedbackContext = {};
+  const src = isPlainObject(rawContext) ? rawContext : {};
+
+  if (typeof src.screen === "string") {
+    const screen = src.screen.trim().slice(0, 32);
+    if (screen) context.screen = screen;
+  }
+
+  if (typeof src.path === "string") {
+    const cleanPath = src.path.split(/[?#]/)[0].trim().slice(0, 80);
+    if (cleanPath) context.path = cleanPath;
+  }
+
+  if (src.locale === "it" || src.locale === "en") {
+    context.locale = src.locale;
+  }
+
+  if (isPlainObject(src.viewport)) {
+    const width = Number(src.viewport.width);
+    const height = Number(src.viewport.height);
+    if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+      context.viewport = {
+        width: Math.min(10000, Math.round(width)),
+        height: Math.min(10000, Math.round(height))
+      };
+    }
+  }
+
+  const uaSource =
+    headerUserAgent?.trim() || (typeof src.userAgent === "string" ? src.userAgent.trim() : "");
+  if (uaSource) {
+    context.userAgent = uaSource.slice(0, 300);
+  }
+
+  if (isValidFeedbackGameMode(src.gameMode)) {
+    context.gameMode = src.gameMode;
+  }
+
+  if (typeof src.roomCode === "string") {
+    const code = src.roomCode.trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(code)) {
+      context.roomCode = code;
+    }
+  }
+
+  if (typeof src.gamePhase === "string") {
+    const phase = src.gamePhase.trim().slice(0, 32);
+    if (phase) context.gamePhase = phase;
+  }
+
+  return context;
 }
 
 function rewriteSocialMeta(response: Response, origin: string, pageUrl: string): Response {
@@ -102,6 +177,76 @@ export default {
       const profile = await getProfileByToken(env.DB, token);
       const board = await getLeaderboard(env.DB, scope, profile?.id ?? null);
       return Response.json(board);
+    }
+
+    if (pathname === "/api/feedback" && request.method === "POST") {
+      const rawBody: unknown = await request.json().catch(() => null);
+      if (!isPlainObject(rawBody)) {
+        return jsonError(400, "INVALID_FEEDBACK", "Invalid request body");
+      }
+
+      if (typeof rawBody.website === "string" && rawBody.website.trim().length > 0) {
+        return Response.json({ ok: true }, { status: 200 });
+      }
+
+      if (!isValidFeedbackCategory(rawBody.category)) {
+        return jsonError(400, "INVALID_CATEGORY", "Invalid feedback category");
+      }
+
+      if (typeof rawBody.message !== "string") {
+        return jsonError(400, "INVALID_MESSAGE", "Feedback message is required");
+      }
+      const message = rawBody.message.trim();
+      if (
+        message.length < FEEDBACK_MESSAGE_MIN_LENGTH ||
+        message.length > FEEDBACK_MESSAGE_MAX_LENGTH
+      ) {
+        return jsonError(
+          400,
+          "INVALID_MESSAGE",
+          `Feedback message must be between ${FEEDBACK_MESSAGE_MIN_LENGTH} and ${FEEDBACK_MESSAGE_MAX_LENGTH} characters`
+        );
+      }
+
+      let contact: string | null = null;
+      if (rawBody.contact !== undefined && rawBody.contact !== null) {
+        if (typeof rawBody.contact !== "string") {
+          return jsonError(400, "INVALID_CONTACT", "Invalid contact field");
+        }
+        const trimmedContact = rawBody.contact.trim();
+        if (trimmedContact.length > FEEDBACK_CONTACT_MAX_LENGTH) {
+          return jsonError(
+            400,
+            "INVALID_CONTACT",
+            `Contact must be at most ${FEEDBACK_CONTACT_MAX_LENGTH} characters`
+          );
+        }
+        contact = trimmedContact.length > 0 ? trimmedContact : null;
+      }
+
+      const token = extractBearerToken(request);
+      const profile = token ? await getProfileByToken(env.DB, token) : null;
+      const ipHash = await sha256Hex(extractClientIp(request));
+      const context = sanitizeFeedbackContext(
+        rawBody.context,
+        request.headers.get("User-Agent")
+      );
+
+      const saved = await submitFeedback(env.DB, {
+        category: rawBody.category,
+        message,
+        contact,
+        profileId: profile?.id ?? null,
+        nickname: profile?.nickname ?? null,
+        ipHash,
+        context
+      });
+
+      if (!saved.ok) {
+        return jsonError(429, "RATE_LIMITED", "Too many feedback submissions. Please try again later.");
+      }
+
+      return Response.json({ ok: true, id: saved.id }, { status: 201 });
     }
 
     if (pathname === "/api/rooms" && request.method === "POST") {
