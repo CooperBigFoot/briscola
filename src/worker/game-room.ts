@@ -28,6 +28,7 @@ const PRIVATE_TURN_TIMEOUT_MS = 45_000;
 const TRICK_RESOLVE_DELAY_MS = 2_100;
 const EMOTE_COOLDOWN_MS = 2_000;
 const IDLE_CLEANUP_MS = 60 * 60 * 1000;
+const ELO_RETRY_DELAY_MS = 5_000;
 
 interface StoredRoomState {
   roomCode: string;
@@ -44,7 +45,18 @@ interface StoredRoomState {
   lastEmoteByProfile: Record<string, number>;
   eloChanges: Record<string, EloChangeReport> | null;
   eloSettled: boolean;
+  eloReason: "completed" | "forfeit" | null;
+  eloRetryAt: number | null;
   lastStartingLeader: number;
+}
+
+function decodeNicknameHeader(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 function sendJson(ws: WebSocket, msg: RoomServerMessage): void {
@@ -125,7 +137,7 @@ export class GameRoomDO {
     }
 
     const profileId = request.headers.get("x-profile-id");
-    const nickname = request.headers.get("x-nickname");
+    const nickname = decodeNicknameHeader(request.headers.get("x-nickname"));
     const avatar = (request.headers.get("x-avatar") ?? "moka") as AvatarId;
     const elo = Number(request.headers.get("x-elo") ?? "1000");
     if (!profileId || !nickname) {
@@ -135,7 +147,7 @@ export class GameRoomDO {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    this.connectSocket(
+    await this.connectSocket(
       server,
       { profileId, nickname, avatar, elo: Number.isFinite(elo) ? elo : 1000 }
     );
@@ -180,6 +192,8 @@ export class GameRoomDO {
       lastEmoteByProfile: {},
       eloChanges: null,
       eloSettled: false,
+      eloReason: null,
+      eloRetryAt: null,
       lastStartingLeader: 0
     };
     this.saveState(state);
@@ -237,6 +251,8 @@ export class GameRoomDO {
       lastEmoteByProfile: {},
       eloChanges: null,
       eloSettled: false,
+      eloReason: null,
+      eloRetryAt: null,
       lastStartingLeader: initialLeader
     };
     this.saveState(state);
@@ -244,7 +260,7 @@ export class GameRoomDO {
     return state;
   }
 
-  connectSocket(ws: WebSocket, player: AuthenticatedPlayer): void {
+  async connectSocket(ws: WebSocket, player: AuthenticatedPlayer): Promise<void> {
     const state = this.loadState();
     if (!state) {
       this.ctx.acceptWebSocket(ws, [player.profileId]);
@@ -305,7 +321,7 @@ export class GameRoomDO {
     ws.serializeAttachment(player);
     this.saveState(state);
     this.broadcastSnapshot(state);
-    void this.syncAlarm(state);
+    await this.syncAlarm(state);
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -342,7 +358,7 @@ export class GameRoomDO {
     }
 
     const anyConnected = state.seats.some((s) => s?.connected);
-    if (!anyConnected && state.status === "lobby") {
+    if (!anyConnected && (state.status === "lobby" || state.status === "finished")) {
       state.idleCleanupAt = now + IDLE_CLEANUP_MS;
     }
 
@@ -361,9 +377,20 @@ export class GameRoomDO {
 
     let changed = false;
 
-    if (state.idleCleanupAt !== null && now >= state.idleCleanupAt && state.status === "lobby") {
+    if (state.idleCleanupAt !== null && now >= state.idleCleanupAt && state.status !== "playing") {
       this.ctx.storage.sql.exec(`DELETE FROM room_state WHERE id = 1`);
       return;
+    }
+
+    if (
+      state.mode === "ranked" &&
+      state.status === "finished" &&
+      !state.eloSettled &&
+      state.eloRetryAt !== null &&
+      now >= state.eloRetryAt
+    ) {
+      await this.settleRankedIfNeeded(state, state.eloReason ?? "completed", now);
+      changed = true;
     }
 
     if (state.mode === "ranked" && state.status === "playing" && state.match) {
@@ -431,13 +458,18 @@ export class GameRoomDO {
   }
 
   async handleMessage(ws: WebSocket, raw: string, now = Date.now()): Promise<void> {
-    let msg: RoomClientMessage;
+    let parsed: unknown;
     try {
-      msg = JSON.parse(raw) as RoomClientMessage;
+      parsed = JSON.parse(raw);
     } catch {
       sendJson(ws, { type: "error", code: "BAD_MESSAGE", message: "Invalid JSON" });
       return;
     }
+    if (typeof parsed !== "object" || parsed === null || typeof (parsed as { type?: unknown }).type !== "string") {
+      sendJson(ws, { type: "error", code: "BAD_MESSAGE", message: "Invalid message" });
+      return;
+    }
+    const msg = parsed as RoomClientMessage;
 
     if (msg.type === "ping") {
       sendJson(ws, { type: "pong" });
@@ -584,6 +616,8 @@ export class GameRoomDO {
       state.status = "playing";
       state.eloChanges = null;
       state.eloSettled = false;
+      state.eloReason = null;
+      state.eloRetryAt = null;
       state.trickResolveAt = null;
       state.turnDeadlineAt = now + PRIVATE_TURN_TIMEOUT_MS;
       state.seats.forEach((s) => {
@@ -652,6 +686,33 @@ export class GameRoomDO {
       state.seats[seatIdx]!.rematchAccepted = true;
       const allAccepted = state.seats.every((s) => s !== null && s.rematchAccepted);
       if (allAccepted) {
+        const profileIds = state.seats.map((s) => s!.profileId);
+        let rematchReserved = false;
+        try {
+          const mm = this.env.MATCHMAKER.get(this.env.MATCHMAKER.idFromName("global"));
+          const res = await mm.fetch("https://matchmaker.internal/internal/start-rematch", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ roomCode: state.roomCode, profileIds, now })
+          });
+          rematchReserved = res.ok;
+        } catch {
+          rematchReserved = false;
+        }
+        if (!rematchReserved) {
+          state.seats.forEach((s) => {
+            if (s) s.rematchAccepted = false;
+          });
+          this.saveState(state);
+          this.broadcastSnapshot(state);
+          sendJson(ws, {
+            type: "error",
+            code: "OPPONENT_BUSY",
+            message: "Cannot start rematch right now"
+          });
+          return;
+        }
+
         const nextLeader = (state.lastStartingLeader + 1) % 2;
         state.lastStartingLeader = nextLeader;
         state.match = createMatch(
@@ -668,6 +729,8 @@ export class GameRoomDO {
         state.status = "playing";
         state.eloChanges = null;
         state.eloSettled = false;
+        state.eloReason = null;
+        state.eloRetryAt = null;
         state.trickResolveAt = null;
         state.disconnectDeadlineBySeat = {};
         state.turnDeadlineAt = now + RANKED_TURN_TIMEOUT_MS;
@@ -692,6 +755,8 @@ export class GameRoomDO {
       state.trickResolveAt = null;
       state.eloChanges = null;
       state.eloSettled = false;
+      state.eloReason = null;
+      state.eloRetryAt = null;
       this.saveState(state);
       this.broadcastSnapshot(state);
       await this.syncAlarm(state);
@@ -712,7 +777,7 @@ export class GameRoomDO {
         return;
       }
 
-      if (state.mode === "private" && state.status === "lobby") {
+      if (state.mode === "private") {
         state.seats[seatIdx] = null;
         if (state.hostProfileId === player.profileId) {
           const nextHost = state.seats.find((s): s is RoomSeatInfo => s !== null) ?? null;
@@ -721,7 +786,7 @@ export class GameRoomDO {
             if (s) s.isHost = s.profileId === state.hostProfileId;
           });
         }
-        if (state.seats.every((s) => s === null)) {
+        if (state.seats.every((s) => s === null) && state.status !== "playing") {
           state.idleCleanupAt = now + IDLE_CLEANUP_MS;
         }
         this.saveState(state);
@@ -750,6 +815,8 @@ export class GameRoomDO {
     if (!seatA || !seatB) return;
 
     state.eloSettled = true;
+    state.eloReason = reason;
+    state.eloRetryAt = null;
     const summary = state.match.lastHandSummary;
     const scoreA = summary?.teamPoints[0] ?? 0;
     const scoreB = summary?.teamPoints[1] ?? 0;
@@ -773,6 +840,8 @@ export class GameRoomDO {
       seatB.elo = report[seatB.profileId].newAllTime;
     } catch {
       state.eloSettled = false;
+      state.eloRetryAt = now + ELO_RETRY_DELAY_MS;
+      return;
     }
 
     try {
@@ -816,7 +885,10 @@ export class GameRoomDO {
     for (const deadline of Object.values(state.disconnectDeadlineBySeat)) {
       candidates.push(deadline);
     }
-    if (state.idleCleanupAt !== null && state.status === "lobby") {
+    if (state.eloRetryAt !== null && !state.eloSettled) {
+      candidates.push(state.eloRetryAt);
+    }
+    if (state.idleCleanupAt !== null && state.status !== "playing") {
       candidates.push(state.idleCleanupAt);
     }
     if (candidates.length === 0) {

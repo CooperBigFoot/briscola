@@ -217,4 +217,117 @@ describe("GameRoomDO authoritative multiplayer", () => {
     expect(rematch.status).toBe("playing");
     expect(rematch.game?.startingLeader).toBe((firstLeader + 1) % 2);
   });
+
+  it("handles null and invalid cardId payloads cleanly and allows private leave_table during finished/playing", async () => {
+    const db = createTestD1();
+    const { room } = makeRoom(db);
+    const t0 = 5_000_000;
+    await room.initPrivate("PRV999", { profileId: "u0", nickname: "Host", avatar: "moka", elo: 1000 }, t0);
+    const s0 = new FakeSocket();
+    const s1 = new FakeSocket();
+    await room.connectSocket(s0 as unknown as WebSocket, { profileId: "u0", nickname: "Host", avatar: "moka", elo: 1000 });
+    await room.connectSocket(s1 as unknown as WebSocket, { profileId: "u1", nickname: "Guest", avatar: "coin", elo: 1000 });
+
+    await room.handleMessage(s0 as unknown as WebSocket, "null", t0 + 5);
+    expect(s0.last<RoomServerMessage>()).toMatchObject({ type: "error", code: "BAD_MESSAGE" });
+
+    await room.handleMessage(s0 as unknown as WebSocket, JSON.stringify({ type: "start_game" }), t0 + 10);
+    await room.handleMessage(s0 as unknown as WebSocket, JSON.stringify({ type: "play_card", cardId: 123 }), t0 + 15);
+    expect(s0.last<RoomServerMessage>()).toMatchObject({ type: "error", code: "INVALID_CARD" });
+
+    await room.handleMessage(s0 as unknown as WebSocket, JSON.stringify({ type: "leave_table" }), t0 + 20);
+    const afterLeave = lastSnapshot(s1);
+    expect(afterLeave.seats[0]).toBeNull();
+    expect(afterLeave.hostProfileId).toBe("u1");
+  });
+
+  it("re-registers active_ranked on rematch and retries failed D1 settlement before releasing lock", async () => {
+    const realDb = createTestD1();
+    const p1 = await createGuestProfile(realDb, { nickname: "A" });
+    const p2 = await createGuestProfile(realDb, { nickname: "B" });
+
+    const mmCalls: Array<{ path: string; body: unknown }> = [];
+    let failDb = true;
+    const flakyDb = {
+      prepare: (sql: string) => realDb.prepare(sql),
+      batch: async (stmts: D1PreparedStatement[]) => {
+        if (failDb) throw new Error("Transient D1 failure");
+        return realDb.batch(stmts);
+      }
+    } as unknown as D1Database;
+
+    const state = new FakeDoState();
+    const env = {
+      DB: flakyDb,
+      MATCHMAKER: {
+        idFromName: (name: string) => name,
+        get: () => ({
+          fetch: async (input: string | Request, init?: RequestInit) => {
+            const url = typeof input === "string" ? input : input.url;
+            const body = init?.body ? JSON.parse(String(init.body)) : null;
+            mmCalls.push({ path: url, body });
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          }
+        })
+      }
+    } as unknown as Env;
+    const room = new GameRoomDO(state as unknown as DurableObjectState, env);
+    const t0 = Date.UTC(2026, 11, 29, 12, 0, 0);
+
+    await room.initRanked(
+      "RETRY1",
+      [
+        { profileId: p1.profile.id, nickname: "A", avatar: "coin", elo: 1000 },
+        { profileId: p2.profile.id, nickname: "B", avatar: "cup", elo: 1000 }
+      ],
+      t0
+    );
+    const s1 = new FakeSocket();
+    const s2 = new FakeSocket();
+    await room.connectSocket(s1 as unknown as WebSocket, { profileId: p1.profile.id, nickname: "A", avatar: "coin", elo: 1000 });
+    await room.connectSocket(s2 as unknown as WebSocket, { profileId: p2.profile.id, nickname: "B", avatar: "cup", elo: 1000 });
+
+    await room.handleMessage(s1 as unknown as WebSocket, JSON.stringify({ type: "leave_table" }), t0 + 10);
+    expect(mmCalls.filter((c) => c.path.includes("ranked-finished"))).toHaveLength(0);
+
+    failDb = false;
+    await room.runTick(t0 + 6_000);
+    expect(mmCalls.filter((c) => c.path.includes("ranked-finished"))).toHaveLength(1);
+    expect(lastSnapshot(s2).eloChanges?.[p2.profile.id].deltaAllTime).toBeGreaterThan(0);
+
+    await room.handleMessage(s1 as unknown as WebSocket, JSON.stringify({ type: "request_rematch" }), t0 + 7_000);
+    await room.handleMessage(s2 as unknown as WebSocket, JSON.stringify({ type: "request_rematch" }), t0 + 7_100);
+    expect(mmCalls.filter((c) => c.path.includes("start-rematch"))).toHaveLength(1);
+  });
+
+  it("decodes percent-encoded non-ASCII nicknames cleanly in WebSocket upgrades", async () => {
+    const db = createTestD1();
+    const { room } = makeRoom(db);
+    await room.initPrivate("UTF801", { profileId: "u0", nickname: "Marco ☕", avatar: "moka", elo: 1000 }, 1000);
+    const originalPair = (globalThis as { WebSocketPair?: unknown }).WebSocketPair;
+    const serverSock = new FakeSocket();
+    const clientSock = new FakeSocket();
+    (globalThis as { WebSocketPair?: unknown }).WebSocketPair = class {
+      0 = clientSock;
+      1 = serverSock;
+    };
+    const originalResponse = globalThis.Response;
+    try {
+      const req = new Request("https://room.internal/ws/room/UTF801", {
+        headers: {
+          Upgrade: "websocket",
+          "x-profile-id": "u0",
+          "x-nickname": encodeURIComponent("Marco ☕"),
+          "x-avatar": "moka",
+          "x-elo": "1000"
+        }
+      });
+      await expect(room.fetch(req)).rejects.toThrow();
+      const snap = lastSnapshot(serverSock);
+      expect(snap.seats[0]?.nickname).toBe("Marco ☕");
+    } finally {
+      (globalThis as { WebSocketPair?: unknown }).WebSocketPair = originalPair;
+      globalThis.Response = originalResponse;
+    }
+  });
 });

@@ -64,7 +64,12 @@ input:focus-visible {
 
 .landing-shell {
   min-height: 100dvh;
-  background: radial-gradient(circle at 75% 24%, #FCEBB1 0%, #FAF0C8 48%, #F8E8B3 100%);
+  background-color: #F9EBB9;
+  background-image:
+    url("/art/bg-suits-pattern.svg"),
+    radial-gradient(circle at 75% 24%, #FCEBB1 0%, #FAF0C8 48%, #F8E8B3 100%);
+  background-size: 180px 180px, cover;
+  background-repeat: repeat, no-repeat;
   display: flex;
   flex-direction: column;
 }
@@ -99,6 +104,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .pill-btn {

@@ -26,6 +26,15 @@ function getToleranceForWait(waitMs: number): number {
   return Infinity;
 }
 
+function decodeNicknameHeader(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function sendJson(ws: WebSocket, msg: MatchmakerServerMessage): void {
   try {
     ws.send(JSON.stringify(msg));
@@ -67,12 +76,45 @@ export class MatchmakerDO {
       return Response.json({ ok: true });
     }
 
+    if (request.method === "POST" && url.pathname === "/internal/start-rematch") {
+      const body = (await request.json()) as {
+        roomCode?: string;
+        profileIds?: string[];
+        now?: number;
+      };
+      const roomCode = body.roomCode;
+      const profileIds = body.profileIds ?? [];
+      const now = body.now ?? Date.now();
+      this.cleanupExpiredLocks(now);
+      if (!roomCode || profileIds.length < 2) {
+        return Response.json({ ok: false, error: "BAD_REQUEST" }, { status: 400 });
+      }
+      for (const pid of profileIds) {
+        const existing = this.ctx.storage.sql
+          .exec(`SELECT room_code FROM active_ranked WHERE profile_id = ?`, pid)
+          .toArray() as Array<{ room_code: string }>;
+        if (existing.length > 0 && existing[0].room_code !== roomCode) {
+          return Response.json({ ok: false, error: "OPPONENT_BUSY" }, { status: 409 });
+        }
+      }
+      for (const pid of profileIds) {
+        this.ctx.storage.sql.exec(`DELETE FROM queue_entries WHERE profile_id = ?`, pid);
+        this.ctx.storage.sql.exec(
+          `INSERT OR REPLACE INTO active_ranked (profile_id, room_code, created_at) VALUES (?, ?, ?)`,
+          pid,
+          roomCode,
+          now
+        );
+      }
+      return Response.json({ ok: true });
+    }
+
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Expected WebSocket upgrade", { status: 426 });
     }
 
     const profileId = request.headers.get("x-profile-id");
-    const nickname = request.headers.get("x-nickname");
+    const nickname = decodeNicknameHeader(request.headers.get("x-nickname"));
     const avatar = (request.headers.get("x-avatar") ?? "moka") as AvatarId;
     const elo = Number(request.headers.get("x-elo") ?? "1000");
     if (!profileId || !nickname) {
@@ -131,13 +173,18 @@ export class MatchmakerDO {
   }
 
   async handleMessage(ws: WebSocket, raw: string, now = Date.now()): Promise<void> {
-    let msg: MatchmakerClientMessage;
+    let parsed: unknown;
     try {
-      msg = JSON.parse(raw) as MatchmakerClientMessage;
+      parsed = JSON.parse(raw);
     } catch {
       sendJson(ws, { type: "error", code: "BAD_MESSAGE", message: "Invalid JSON" });
       return;
     }
+    if (typeof parsed !== "object" || parsed === null || typeof (parsed as { type?: unknown }).type !== "string") {
+      sendJson(ws, { type: "error", code: "BAD_MESSAGE", message: "Invalid message" });
+      return;
+    }
+    const msg = parsed as MatchmakerClientMessage;
 
     const player = ws.deserializeAttachment() as AuthenticatedPlayer | null;
     if (!player) {
@@ -216,13 +263,22 @@ export class MatchmakerDO {
 
   async runTick(now = Date.now()): Promise<void> {
     this.cleanupExpiredLocks(now);
-    const rows = this.ctx.storage.sql
+    const allRows = this.ctx.storage.sql
       .exec(
         `SELECT profile_id, nickname, avatar, elo, joined_at, fallback_sent
          FROM queue_entries
          ORDER BY joined_at ASC`
       )
       .toArray() as unknown as QueueRow[];
+
+    const rows: QueueRow[] = [];
+    for (const row of allRows) {
+      if (this.ctx.getWebSockets(row.profile_id).length === 0) {
+        this.ctx.storage.sql.exec(`DELETE FROM queue_entries WHERE profile_id = ?`, row.profile_id);
+        continue;
+      }
+      rows.push(row);
+    }
 
     const matchedIds = new Set<string>();
     for (let i = 0; i < rows.length; i++) {
@@ -282,23 +338,6 @@ export class MatchmakerDO {
 
   private async createRankedPair(a: QueueRow, b: QueueRow, now: number): Promise<void> {
     const roomCode = generateRoomCode();
-    const roomStub = this.env.GAME_ROOM.get(this.env.GAME_ROOM.idFromName(roomCode));
-    const response = await roomStub.fetch("https://room.internal/internal/init-ranked", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        roomCode,
-        players: [
-          { profileId: a.profile_id, nickname: a.nickname, avatar: a.avatar, elo: a.elo },
-          { profileId: b.profile_id, nickname: b.nickname, avatar: b.avatar, elo: b.elo }
-        ],
-        now
-      })
-    });
-    if (!response.ok) {
-      return;
-    }
-
     this.ctx.storage.sql.exec(`DELETE FROM queue_entries WHERE profile_id IN (?, ?)`, a.profile_id, b.profile_id);
     this.ctx.storage.sql.exec(
       `INSERT OR REPLACE INTO active_ranked (profile_id, room_code, created_at) VALUES (?, ?, ?)`,
@@ -312,6 +351,45 @@ export class MatchmakerDO {
       roomCode,
       now
     );
+
+    let ok = false;
+    try {
+      const roomStub = this.env.GAME_ROOM.get(this.env.GAME_ROOM.idFromName(roomCode));
+      const response = await roomStub.fetch("https://room.internal/internal/init-ranked", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          roomCode,
+          players: [
+            { profileId: a.profile_id, nickname: a.nickname, avatar: a.avatar, elo: a.elo },
+            { profileId: b.profile_id, nickname: b.nickname, avatar: b.avatar, elo: b.elo }
+          ],
+          now
+        })
+      });
+      ok = response.ok;
+    } catch {
+      ok = false;
+    }
+
+    if (!ok) {
+      this.ctx.storage.sql.exec(`DELETE FROM active_ranked WHERE room_code = ?`, roomCode);
+      for (const row of [a, b]) {
+        if (this.ctx.getWebSockets(row.profile_id).length > 0) {
+          this.ctx.storage.sql.exec(
+            `INSERT OR IGNORE INTO queue_entries (profile_id, nickname, avatar, elo, joined_at, fallback_sent)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            row.profile_id,
+            row.nickname,
+            row.avatar,
+            row.elo,
+            row.joined_at,
+            row.fallback_sent
+          );
+        }
+      }
+      return;
+    }
 
     for (const ws of this.ctx.getWebSockets(a.profile_id)) {
       sendJson(ws, {

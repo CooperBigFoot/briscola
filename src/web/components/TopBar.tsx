@@ -5,6 +5,7 @@ interface TopBarProps {
   locale: Locale;
   muted: boolean;
   profile: ProfileSummary | null;
+  hideBrand?: boolean;
   onLocaleChange: (locale: Locale) => void;
   onToggleMute: () => void;
   onOpenProfile: () => void;
@@ -15,6 +16,7 @@ export function TopBar({
   locale,
   muted,
   profile,
+  hideBrand = false,
   onLocaleChange,
   onToggleMute,
   onOpenProfile,
@@ -22,14 +24,16 @@ export function TopBar({
 }: TopBarProps) {
   return (
     <header className="topbar">
-      <button
-        type="button"
-        className="topbar-brand"
-        onClick={onGoHome}
-        aria-label={t(locale, "nav.home")}
-      >
-        <img src="/art/logo-briscola.webp" alt={t(locale, "brand.name")} />
-      </button>
+      {!hideBrand && (
+        <button
+          type="button"
+          className="topbar-brand"
+          onClick={onGoHome}
+          aria-label={t(locale, "nav.home")}
+        >
+          <img src="/art/logo-briscola.webp" alt={t(locale, "brand.name")} />
+        </button>
+      )}
       <div className="topbar-actions">
         {profile && (
           <button
@@ -67,7 +71,11 @@ export function TopBar({
             </svg>
           )}
         </button>
-        <div className="lang-toggle" role="group" aria-label="Language">
+        <div
+          className="lang-toggle"
+          role="group"
+          aria-label={locale === "it" ? "Lingua" : "Language"}
+        >
           <button
             type="button"
             className={locale === "it" ? "active" : ""}

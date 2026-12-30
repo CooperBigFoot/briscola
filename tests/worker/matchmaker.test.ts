@@ -86,4 +86,79 @@ describe("MatchmakerDO pairing, widening, fallback, and single-profile guard", (
     expect(c.last<{ type: string }>()?.type).toBe("left_queue");
     vi.useRealTimers();
   });
+
+  it("prevents double-pairing across overlapping runTick calls and prunes disconnected entries", async () => {
+    let releaseInit: (() => void) = () => {};
+    const initStarted = new Promise<void>((resolve) => {
+      releaseInit = resolve;
+    });
+    let allowFinish: (() => void) = () => {};
+    const finishGate = new Promise<void>((resolve) => {
+      allowFinish = resolve;
+    });
+    const initCalls: Array<{ path: string; body: unknown }> = [];
+    const state = new FakeDoState();
+    const env = {
+      GAME_ROOM: {
+        idFromName: (name: string) => name,
+        get: () => ({
+          fetch: async (input: string | Request, init?: RequestInit) => {
+            const url = typeof input === "string" ? input : input.url;
+            const body = init?.body ? JSON.parse(String(init.body)) : null;
+            initCalls.push({ path: url, body });
+            if (initCalls.length === 1) {
+              releaseInit();
+              await finishGate;
+            }
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          }
+        })
+      }
+    } as unknown as Env;
+    const doInstance = new MatchmakerDO(state as unknown as DurableObjectState, env);
+    const t0 = 10_000;
+    const a = connectPlayer(doInstance, "p1", "Anna", 1000, t0);
+    const b = connectPlayer(doInstance, "p2", "Luca", 1000, t0);
+    await doInstance.handleMessage(a as unknown as WebSocket, JSON.stringify({ type: "join_queue" }), t0);
+
+    const tick1 = doInstance.handleMessage(b as unknown as WebSocket, JSON.stringify({ type: "join_queue" }), t0 + 10);
+    await initStarted;
+    const tick2 = doInstance.runTick(t0 + 20);
+    allowFinish();
+    await Promise.all([tick1, tick2]);
+    expect(initCalls).toHaveLength(1);
+
+    const orphan = connectPlayer(doInstance, "p9", "Ghost", 1000, t0 + 100);
+    await doInstance.handleMessage(orphan as unknown as WebSocket, JSON.stringify({ type: "join_queue" }), t0 + 100);
+    const live = connectPlayer(doInstance, "p10", "Real", 1000, t0 + 150);
+    orphan.close();
+    await doInstance.handleMessage(live as unknown as WebSocket, JSON.stringify({ type: "join_queue" }), t0 + 200);
+    expect(initCalls).toHaveLength(1);
+  });
+
+  it("handles malformed JSON payloads and reserves active_ranked locks on rematch", async () => {
+    const initCalls: Array<{ path: string; body: unknown }> = [];
+    const { doInstance } = makeMatchmaker(initCalls);
+    const a = connectPlayer(doInstance, "p1", "Anna", 1000, 1000);
+    await doInstance.handleMessage(a as unknown as WebSocket, "null", 1000);
+    expect(a.last<{ type: string; code?: string }>()?.code).toBe("BAD_MESSAGE");
+
+    const okRematch = await doInstance.fetch(
+      new Request("https://matchmaker.internal/internal/start-rematch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ roomCode: "REM123", profileIds: ["p1", "p2"], now: 1000 })
+      })
+    );
+    expect(okRematch.status).toBe(200);
+
+    const conflictRematch = await doInstance.fetch(
+      new Request("https://matchmaker.internal/internal/start-rematch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ roomCode: "OTHER1", profileIds: ["p1", "p3"], now: 1000 })
+      })
+    );
+    expect(conflictRematch.status).toBe(409);
+  });
 });

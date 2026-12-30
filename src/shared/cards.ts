@@ -64,6 +64,7 @@ export function shuffleDeck(deck: readonly Card[], rng: () => number = Math.rand
 }
 
 export function parseCardId(raw: string): Card | null {
+  if (typeof raw !== "string") return null;
   const parts = raw.split("-");
   if (parts.length !== 2) return null;
   const [suitRaw, rankRaw] = parts;

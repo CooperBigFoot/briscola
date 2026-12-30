@@ -85,6 +85,7 @@ export function GameTable({
 
   useEffect(() => {
     if (!turnDeadlineAt) return;
+    setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(id);
   }, [turnDeadlineAt]);
@@ -326,7 +327,7 @@ export function GameTable({
             )}
             <div className="opponent-cards">
               {Array.from({ length: view.opponentHandCounts[northSeat.seatIndex] ?? 0 }).map((_, i) => (
-                <CardView key={i} faceDown className="opp-card" />
+                <CardView key={i} faceDown className="opp-card" locale={locale} />
               ))}
             </div>
           </>
@@ -340,16 +341,16 @@ export function GameTable({
               {renderSeatRibbon(westSeat)}
               <div className="side-cards">
                 {Array.from({ length: view.opponentHandCounts[westSeat.seatIndex] ?? 0 }).map((_, i) => (
-                  <CardView key={i} faceDown className="opp-card" />
+                  <CardView key={i} faceDown className="opp-card" locale={locale} />
                 ))}
               </div>
             </div>
           )}
           <div className="deck-stack" aria-label={t(locale, "table.trump")}>
             {view.trumpCardOnTable && (
-              <CardView card={view.trumpCard} className="deck-trump-peek" />
+              <CardView card={view.trumpCard} className="deck-trump-peek" locale={locale} />
             )}
-            {view.stockRemaining > 1 && <CardView faceDown className="deck-back-top" />}
+            {view.stockRemaining > 1 && <CardView faceDown className="deck-back-top" locale={locale} />}
           </div>
           <span className="deck-meta">
             {SUIT_LABEL[view.trumpSuit][locale]} · {view.stockRemaining}
@@ -375,7 +376,7 @@ export function GameTable({
                   key={`${play.seatIndex}-${play.card.id}`}
                   className={`trick-card slot-${slot} ${isWinner ? "winning" : ""}`}
                 >
-                  <CardView card={play.card} />
+                  <CardView card={play.card} locale={locale} />
                   {playerCount === 2 && <span className="trick-label">{actorName}</span>}
                 </div>
               );
@@ -393,7 +394,7 @@ export function GameTable({
               {renderSeatRibbon(eastSeat)}
               <div className="side-cards">
                 {Array.from({ length: view.opponentHandCounts[eastSeat.seatIndex] ?? 0 }).map((_, i) => (
-                  <CardView key={i} faceDown className="opp-card" />
+                  <CardView key={i} faceDown className="opp-card" locale={locale} />
                 ))}
               </div>
             </div>
@@ -418,9 +419,13 @@ export function GameTable({
                 className={`card-btn ${playable ? "playable" : ""} ${dimmed ? "dimmed" : ""}`}
                 disabled={!playable}
                 onClick={() => onPlayCard(card.id)}
-                aria-label={`${card.rank} of ${card.suit}`}
+                aria-label={
+                  locale === "it"
+                    ? `${card.rank} di ${SUIT_LABEL[card.suit].it}`
+                    : `${card.rank} of ${SUIT_LABEL[card.suit].en}`
+                }
               >
-                <CardView card={card} />
+                <CardView card={card} locale={locale} />
               </button>
             );
           })}
@@ -472,7 +477,15 @@ export function GameTable({
               <strong style={{ fontSize: "0.82rem" }}>{t(locale, "summary.capturedCards")}</strong>
               <div className="captured-strip">
                 {summary.capturedCards[myTeam].map((c) => (
-                  <img key={c.id} src={`/cards/${c.id}.webp`} alt={`${c.rank} of ${c.suit}`} />
+                  <img
+                    key={c.id}
+                    src={`/cards/${c.id}.webp`}
+                    alt={
+                      locale === "it"
+                        ? `${c.rank} di ${SUIT_LABEL[c.suit].it}`
+                        : `${c.rank} of ${SUIT_LABEL[c.suit].en}`
+                    }
+                  />
                 ))}
               </div>
             </div>

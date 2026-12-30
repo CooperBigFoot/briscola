@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_ELO,
+  calculateEloDelta
+} from "../../src/shared/elo";
+import {
   createGuestProfile,
   getLeaderboard,
   getProfileByToken,
@@ -54,7 +58,7 @@ describe("D1 profile, transfer code, Elo, and leaderboard", () => {
     const p2 = await createGuestProfile(db, { nickname: "Luca" });
     const t0 = Date.UTC(2026, 11, 29, 12, 0, 0);
 
-    const deltas: number[] = [];
+    const reports = [];
     for (let i = 0; i < 3; i++) {
       const report = await recordRankedMatchAndUpdateElo(db, {
         roomCode: `RM${i}`,
@@ -66,10 +70,26 @@ describe("D1 profile, transfer code, Elo, and leaderboard", () => {
         reason: "completed",
         now: t0 + i * 60_000
       });
-      deltas.push(report[p1.profile.id].deltaAllTime);
+      reports.push(report[p1.profile.id]);
     }
 
-    expect(deltas[2]).toBeLessThan(deltas[0]);
+    const expectedSecondDelta = calculateEloDelta(
+      reports[1].oldAllTime,
+      DEFAULT_ELO - reports[0].deltaAllTime,
+      1,
+      1,
+      1
+    );
+    const expectedThirdDelta = calculateEloDelta(
+      reports[2].oldAllTime,
+      DEFAULT_ELO - reports[0].deltaAllTime - reports[1].deltaAllTime,
+      1,
+      2,
+      2
+    );
+    expect(reports[1].deltaAllTime).toBe(expectedSecondDelta);
+    expect(reports[2].deltaAllTime).toBe(expectedThirdDelta);
+    expect(reports[2].deltaAllTime).toBeLessThan(reports[0].deltaAllTime);
 
     const weeklyAfter3 = await getLeaderboard(db, "weekly", p1.profile.id, 50, t0 + 180_000);
     expect(weeklyAfter3.entries).toHaveLength(2);

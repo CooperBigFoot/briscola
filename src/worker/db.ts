@@ -305,7 +305,6 @@ export async function recordRankedMatchAndUpdateElo(
     .bind(windowStart, input.playerAId, input.playerBId, input.playerBId, input.playerAId)
     .first<{ cnt: number }>();
   const priorMatches = Number(recentPair?.cnt ?? 0);
-  const repeatOrder = priorMatches + 1;
 
   const scoreA: 0 | 0.5 | 1 =
     input.winnerId === input.playerAId ? 1 : input.winnerId === input.playerBId ? 0 : 0.5;
@@ -316,14 +315,14 @@ export async function recordRankedMatchAndUpdateElo(
     rowB.elo_all_time,
     scoreA,
     rowA.matches_all_time,
-    repeatOrder
+    priorMatches
   );
   const deltaAllB = calculateEloDelta(
     rowB.elo_all_time,
     rowA.elo_all_time,
     scoreB,
     rowB.matches_all_time,
-    repeatOrder
+    priorMatches
   );
 
   const oldWeekEloA = rowA.elo_weekly ?? DEFAULT_ELO;
@@ -336,14 +335,14 @@ export async function recordRankedMatchAndUpdateElo(
     oldWeekEloB,
     scoreA,
     oldWeekMatchesA,
-    repeatOrder
+    priorMatches
   );
   const deltaWeekB = calculateEloDelta(
     oldWeekEloB,
     oldWeekEloA,
     scoreB,
     oldWeekMatchesB,
-    repeatOrder
+    priorMatches
   );
 
   const newAllA = Math.max(100, rowA.elo_all_time + deltaAllA);

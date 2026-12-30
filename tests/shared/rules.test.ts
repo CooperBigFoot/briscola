@@ -84,6 +84,8 @@ describe("deck integrity", () => {
     expect(parseCardId("clubs-1")).toBeNull();
     expect(parseCardId("denari-11")).toBeNull();
     expect(parseCardId("denari-0")).toBeNull();
+    expect(parseCardId(123 as unknown as string)).toBeNull();
+    expect(parseCardId(null as unknown as string)).toBeNull();
   });
 });
 

@@ -69,6 +69,7 @@ export function App() {
   const [roomConnected, setRoomConnected] = useState(true);
   const [activeEmotes, setActiveEmotes] = useState<ActiveEmote[]>([]);
   const roomSocketRef = useRef<ManagedSocket | null>(null);
+  const prevRoomSnapshotRef = useRef<RoomSnapshot | null>(null);
 
   const solo = useSoloSession(muted);
   const mutedRef = useRef(muted);
@@ -134,6 +135,7 @@ export function App() {
       roomSocketRef.current.close();
       roomSocketRef.current = null;
     }
+    prevRoomSnapshotRef.current = null;
     setRoomSnapshot(null);
     setRoomFull(false);
     setActiveEmotes([]);
@@ -211,14 +213,17 @@ export function App() {
     }
   }, [ensureAuth, closeQueueSocket, solo, navigate]);
 
+  const activeRoomCode = screen.name === "room" ? screen.roomCode : null;
+
   useEffect(() => {
-    if (screen.name !== "room" || !token) return;
+    if (!activeRoomCode || !token) return;
     let active = true;
     setRoomFull(false);
+    prevRoomSnapshotRef.current = null;
     setRoomSnapshot(null);
 
     const sock = openReconnectingSocket({
-      url: buildWsUrl(`/ws/room/${screen.roomCode}`, token),
+      url: buildWsUrl(`/ws/room/${activeRoomCode}`, token),
       onStatus: (connected) => {
         if (active) setRoomConnected(connected);
       },
@@ -228,27 +233,37 @@ export function App() {
         if (msg.type === "room_full") {
           setRoomFull(true);
         } else if (msg.type === "snapshot") {
-          setRoomSnapshot((prev) => {
-            if (prev?.status === "playing" && msg.snapshot.status === "finished") {
-              const mySeat = msg.snapshot.game?.seatIndex;
-              if (mySeat !== undefined && msg.snapshot.game) {
-                playSound(
-                  msg.snapshot.game.winnerTeam === msg.snapshot.game.teamIndex
-                    ? "matchWin"
-                    : "matchLoss",
-                  mutedRef.current
-                );
-              }
-              ensureGuestSession().then((s) => setProfile(s.profile)).catch(() => {});
-            } else if (
-              prev?.game?.phase !== "trick_end" &&
-              msg.snapshot.game?.phase === "trick_end"
-            ) {
-              const winner = msg.snapshot.game.lastTrick?.winner;
-              playSound(winner === msg.snapshot.game.seatIndex ? "trickWin" : "trickLoss", mutedRef.current);
+          const prev = prevRoomSnapshotRef.current;
+          prevRoomSnapshotRef.current = msg.snapshot;
+          setRoomSnapshot(msg.snapshot);
+          if (prev?.status === "playing" && msg.snapshot.status === "finished") {
+            const mySeat = msg.snapshot.game?.seatIndex;
+            if (mySeat !== undefined && msg.snapshot.game) {
+              playSound(
+                msg.snapshot.game.winnerTeam === msg.snapshot.game.teamIndex
+                  ? "matchWin"
+                  : "matchLoss",
+                mutedRef.current
+              );
             }
-            return msg.snapshot;
-          });
+            ensureGuestSession()
+              .then((s) => {
+                if (!active) return;
+                setToken(s.token);
+                setProfile(s.profile);
+                setQueueElo(s.profile.eloAllTime);
+              })
+              .catch(() => {});
+          } else if (
+            prev?.game?.phase !== "trick_end" &&
+            msg.snapshot.game?.phase === "trick_end"
+          ) {
+            const winner = msg.snapshot.game.lastTrick?.winner;
+            playSound(
+              winner === msg.snapshot.game.seatIndex ? "trickWin" : "trickLoss",
+              mutedRef.current
+            );
+          }
         } else if (msg.type === "emote") {
           const item: ActiveEmote = {
             id: `${msg.sentAt}-${msg.seatIndex}-${Math.random()}`,
@@ -270,7 +285,7 @@ export function App() {
       sock.close();
       roomSocketRef.current = null;
     };
-  }, [screen, token]);
+  }, [activeRoomCode, token]);
 
   const handleSaveProfile = useCallback(
     async (patch: { nickname: string; avatar: AvatarId }) => {
@@ -386,7 +401,7 @@ export function App() {
             onLocaleChange={handleLocaleChange}
             onToggleMute={handleToggleMute}
             onOpenProfile={() => setShowProfileModal(true)}
-            onGoHome={goHome}
+            onGoHome={handleRoomLeave}
           />
           <PrivateLobbyView
             locale={locale}
@@ -446,6 +461,7 @@ export function App() {
             locale={locale}
             muted={muted}
             profile={profile}
+            hideBrand
             onLocaleChange={handleLocaleChange}
             onToggleMute={handleToggleMute}
             onOpenProfile={() => setShowProfileModal(true)}
