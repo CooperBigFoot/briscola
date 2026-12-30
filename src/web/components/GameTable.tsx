@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t, type Locale } from "../../shared/i18n";
 import type { EloChangeReport, EmoteId } from "../../shared/protocol";
 import { getTeamIndex, type PlayerView } from "../../shared/rules";
@@ -80,10 +80,51 @@ export function GameTable({
   onOpenRules,
   onOpenFeedback
 }: GameTableProps) {
-  const [emoteOpen, setEmoteOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openPopover, setOpenPopover] = useState<"emote" | "menu" | null>(null);
   const [now, setNow] = useState(Date.now());
   const [sweepingTo, setSweepingTo] = useState<"south" | "north" | "west" | "east" | null>(null);
+  const emoteAnchorRef = useRef<HTMLDivElement>(null);
+  const menuAnchorRef = useRef<HTMLDivElement>(null);
+  const emoteTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const canShowEmotes = online && Boolean(onSendEmote);
+  const activePopover = openPopover === "emote" && !canShowEmotes ? null : openPopover;
+  const emoteOpen = activePopover === "emote";
+  const menuOpen = activePopover === "menu";
+
+  useEffect(() => {
+    if (!activePopover) return;
+    const activeAnchor = activePopover === "emote" ? emoteAnchorRef.current : menuAnchorRef.current;
+    const activeTrigger =
+      activePopover === "emote" ? emoteTriggerRef.current : menuTriggerRef.current;
+
+    const handleOutside = (event: Event) => {
+      if (event.target instanceof Node && activeAnchor?.contains(event.target)) {
+        return;
+      }
+      setOpenPopover((current) => (current === activePopover ? null : current));
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const shouldRestoreFocus =
+        document.activeElement instanceof Node && Boolean(activeAnchor?.contains(document.activeElement));
+      setOpenPopover((current) => (current === activePopover ? null : current));
+      if (shouldRestoreFocus) {
+        activeTrigger?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutside);
+    document.addEventListener("click", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside);
+      document.removeEventListener("click", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [activePopover]);
 
   useEffect(() => {
     if (!turnDeadlineAt) return;
@@ -240,16 +281,18 @@ export function GameTable({
             )}
           </button>
 
-          {online && onSendEmote && (
-            <div className="emote-anchor">
+          {canShowEmotes && onSendEmote && (
+            <div className="emote-anchor" ref={emoteAnchorRef}>
               <button
+                ref={emoteTriggerRef}
                 type="button"
                 className="pill-btn icon-only dark"
                 onClick={() => {
-                  setEmoteOpen((v) => !v);
-                  setMenuOpen(false);
+                  setOpenPopover((current) => (current === "emote" ? null : "emote"));
                 }}
                 aria-label={t(locale, "table.emotes")}
+                aria-haspopup="menu"
+                aria-expanded={emoteOpen}
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="9.5" />
@@ -263,22 +306,24 @@ export function GameTable({
                   locale={locale}
                   onSelect={(emoteId) => {
                     onSendEmote(emoteId);
-                    setEmoteOpen(false);
+                    setOpenPopover(null);
                   }}
                 />
               )}
             </div>
           )}
 
-          <div className="emote-anchor">
+          <div className="emote-anchor" ref={menuAnchorRef}>
             <button
+              ref={menuTriggerRef}
               type="button"
               className="pill-btn icon-only dark"
               onClick={() => {
-                setMenuOpen((v) => !v);
-                setEmoteOpen(false);
+                setOpenPopover((current) => (current === "menu" ? null : "menu"));
               }}
               aria-label={t(locale, "table.settings")}
+              aria-haspopup="true"
+              aria-expanded={menuOpen}
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                 <line x1="4" y1="6" x2="20" y2="6" />
@@ -293,7 +338,7 @@ export function GameTable({
                   className="btn sm"
                   onClick={() => {
                     onLocaleChange(locale === "it" ? "en" : "it");
-                    setMenuOpen(false);
+                    setOpenPopover(null);
                   }}
                 >
                   {locale === "it" ? "English" : "Italiano"}
@@ -303,7 +348,7 @@ export function GameTable({
                   className="btn sm"
                   onClick={() => {
                     onOpenRules();
-                    setMenuOpen(false);
+                    setOpenPopover(null);
                   }}
                 >
                   {t(locale, "landing.rules")}
@@ -313,7 +358,7 @@ export function GameTable({
                   className="btn sm"
                   onClick={() => {
                     onOpenFeedback();
-                    setMenuOpen(false);
+                    setOpenPopover(null);
                   }}
                 >
                   {t(locale, "landing.feedback")}
@@ -322,7 +367,7 @@ export function GameTable({
                   type="button"
                   className="btn sm primary"
                   onClick={() => {
-                    setMenuOpen(false);
+                    setOpenPopover(null);
                     onLeave();
                   }}
                 >
