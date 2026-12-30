@@ -19,6 +19,7 @@ This is a standalone vision with no associated GitHub discussion issue.
   - Existing modals (`RulesModal.tsx`, `ProfileModal.tsx`, `SoloSetupModal.tsx`) use `.modal-backdrop` / `.modal-card` and overlay the active screen without leaving a room or disconnecting active WebSockets.
 - **Localization:** Bilingual Italian (`src/shared/i18n/it.ts`) and English (`src/shared/i18n/en.ts`), with key parity enforced by `tests/shared/i18n.test.ts`.
 - **Scripts in `package.json`:** `typecheck`, `test`, `build`, `db:migrate:local`, `db:migrate:remote`, and `deploy`.
+- **Worker test harness:** `tests/worker/test-harness.ts` (`createTestD1`) currently loads only `migrations/0001_initial.sql`; adding a second migration will require updating the harness to apply all SQL migrations in `migrations/` in order.
 
 ---
 
@@ -40,14 +41,14 @@ This is a standalone vision with no associated GitHub discussion issue.
 - **Contact (optional):** Short free-text field (e.g., handle or email if the player wants a reply, max 120 characters).
 - **Automatic non-sensitive diagnostic context:** Captured automatically on submit without requiring user input:
   - Current screen/route and active locale (`it` / `en`).
-  - Guest `profileId` and `nickname` (when available).
+  - Guest `profileId` and `nickname` (resolved authoritatively on the server via `getProfileByToken()` when a valid bearer token is present — never trusted from the client payload).
   - Viewport dimensions and browser user agent.
-  - When submitted from an active game table: mode (solo vs. online), room code (if online), and current game phase.
+  - When submitted from an active game table: game mode (`solo`, `private`, or `ranked`), room code (if online), and current game phase.
 
 ### Built-In Spam and Abuse Protection
-- **Hidden honeypot field:** Submissions that populate the hidden field are silently rejected/accepted as no-ops without inserting a row into D1.
+- **Hidden honeypot field:** Submissions that populate the hidden field are silently accepted as a 2xx no-op without inserting a row into D1.
 - **Strict server-side validation:** Enforce allowed categories, required trimmed message length bounds, optional contact length cap, and bounded/sanitized diagnostic metadata.
-- **D1-backed rate limiting:** Limit submissions per guest profile ID and/or hashed client IP (e.g., max 5 submissions per hour), returning HTTP `429` with a clear localized error message in the modal.
+- **D1-backed rate limiting:** Always enforce an hourly submission limit by hashed client IP (e.g., max 5 submissions per hour), and also enforce the limit by guest `profileId` when authenticated — returning HTTP `429` with a clear localized error message in the modal if either limit is exceeded (preventing bypass via minting fresh guest profiles).
 - **Resilient identity handling:** Associate the submission with the guest profile when a valid bearer token is present, but do not block legitimate players if guest session bootstrap has not finished yet — fall back cleanly to hashed-IP rate limiting.
 
 ---
