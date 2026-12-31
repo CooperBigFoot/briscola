@@ -105,6 +105,9 @@ function sanitizeFeedbackContext(
   return context;
 }
 
+const CANONICAL_HOST = "briscolaonline.app";
+const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
+
 function rewriteSocialMeta(response: Response, origin: string, pageUrl: string): Response {
   const ogImageUrl = `${origin}/og-card.png`;
   return new HTMLRewriter()
@@ -123,6 +126,11 @@ function rewriteSocialMeta(response: Response, origin: string, pageUrl: string):
         el.setAttribute("content", pageUrl);
       }
     })
+    .on('link[rel="canonical"]', {
+      element(el) {
+        el.setAttribute("href", `${CANONICAL_ORIGIN}/`);
+      }
+    })
     .transform(response);
 }
 
@@ -130,6 +138,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
+
+    if (url.hostname === `www.${CANONICAL_HOST}`) {
+      const target = `${CANONICAL_ORIGIN}${pathname}${url.search}`;
+      return Response.redirect(target, 301);
+    }
 
     if (pathname === "/api/profile" && request.method === "POST") {
       const existingToken = extractBearerToken(request);

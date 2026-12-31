@@ -3,22 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Briscola! — Gioca a Briscola Online</title>
+    <title>Briscola! — Gioca a Briscola Online Gratis (1v1, 2v2, AI)</title>
     <meta
       name="description"
-      content="Free, ad-free online Briscola with 1930s rubber-hose Neapolitan cards. Ranked 1v1, private 1v1 & 2v2 friend rooms, and fair Solo AI."
+      content="Gioca a Briscola online gratis, senza pubblicità e senza registrazione. Carte napoletane stile anni '30, sfide 1v1 classificate, tavoli privati 2v2 con amici e AI leale."
     />
+    <link rel="canonical" href="https://briscolaonline.app/" />
     <meta name="theme-color" content="#185653" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="/" />
-    <meta property="og:title" content="Briscola! — Free Online Briscola" />
+    <meta property="og:site_name" content="Briscola!" />
+    <meta property="og:locale" content="it_IT" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:url" content="https://briscolaonline.app/" />
+    <meta property="og:title" content="Briscola! — Gioca a Briscola Online Gratis" />
     <meta
       property="og:description"
-      content="Zero ads, zero login wall. Play ranked 1v1, invite friends for 1v1 or 2v2, or challenge Gino, Beppe, and Nonna Rosa."
+      content="Zero pubblicità, zero registrazione. Gioca a Briscola 1v1 classificata, invita amici 1v1 o 2v2 via link, oppure sfida Beppe, Gino e Nonna Rosa."
     />
-    <meta property="og:image" content="/og-card.png" />
+    <meta property="og:image" content="https://briscolaonline.app/og-card.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
 
@@ -26,12 +30,58 @@
     <meta name="twitter:title" content="Briscola! — Free Online Briscola" />
     <meta
       name="twitter:description"
-      content="Zero ads, zero login wall. Play ranked 1v1, invite friends for 1v1 or 2v2, or challenge fair AI."
+      content="Zero ads, zero login wall. Play ranked 1v1, invite friends for 1v1 or 2v2, or challenge fair AI with 1930s Neapolitan cards."
     />
-    <meta name="twitter:image" content="/og-card.png" />
+    <meta name="twitter:image" content="https://briscolaonline.app/og-card.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Briscola!",
+        "alternateName": ["Briscola Online", "Gioca a Briscola Online"],
+        "url": "https://briscolaonline.app/",
+        "image": "https://briscolaonline.app/og-card.png",
+        "description": "Free, ad-free online Italian Briscola card game with 1930s Neapolitan cards. Play 1v1 ranked, 1v1 and 2v2 private friend rooms, or fair Solo AI.",
+        "genre": ["Card Game", "Traditional Card Game"],
+        "gamePlatform": ["Web Browser", "Mobile Web"],
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["it", "en"],
+        "playMode": ["SinglePlayer", "MultiPlayer"],
+        "numberOfPlayers": {
+          "@type": "QuantitativeValue",
+          "minValue": 1,
+          "maxValue": 4
+        },
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        }
+      }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <noscript>
+        <main style="max-width: 680px; margin: 2rem auto; padding: 1rem; font-family: sans-serif;">
+          <h1>Briscola! — Gioca a Briscola Online Gratis</h1>
+          <p>
+            Gioca a Briscola online gratis, senza pubblicità e senza registrazione, con carte
+            napoletane illustrate in stile anni '30. Sfida altri giocatori in 1v1 classificata,
+            crea un tavolo privato 1v1 o 2v2 da condividere con gli amici su WhatsApp, oppure
+            allenati contro l'AI leale (Beppe, Gino e Nonna Rosa).
+          </p>
+          <p>
+            Free, ad-free online Italian Briscola card game in your browser with no login wall:
+            ranked 1v1 Elo matches, private 1v1 and 2v2 friend tables, and fair non-peeking AI.
+          </p>
+          <p>Attiva JavaScript per iniziare una partita.</p>
+        </main>
+      </noscript>
+    </div>
     <script type="module" src="/src/web/main.tsx"></script>
   </body>
 </html>
