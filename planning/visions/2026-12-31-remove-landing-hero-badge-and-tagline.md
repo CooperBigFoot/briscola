@@ -20,7 +20,7 @@ Verified against `main` (`72e5429`):
   - `landing.badge`: `"Zero pubblicità · Zero account obbligatorio"` (IT) / `"Zero ads · No signup required"` (EN)
   - Neither key is referenced anywhere else in `src/` or `tests/`.
 - **Styles (`src/web/styles.css`):**
-  - Desktop rules for `.hero-badge` and `.hero-tagline` sit in the landing section (lines 219–250), with matching mobile overrides under `@media (max-width: 780px)` (lines 1740–1754).
+  - Desktop rules for `.hero-badge` (lines 219–232) and `.hero-tagline` (lines 241–250) flank `.hero-logo` (lines 234–239) in the landing section, with matching mobile overrides under `@media (max-width: 780px)` (`.hero-badge` lines 1740–1744, `.hero-logo` lines 1746–1749, `.hero-tagline` lines 1751–1753).
   - `.hero-copy` uses a vertical flex stack (`gap: 14px` on desktop, centered `gap: 8px` on mobile) and `.action-stack` adds `margin-top: 4px`.
 - **Tests:**
   - `tests/shared/i18n.test.ts` asserts identical translation keys between `it` and `en`.
