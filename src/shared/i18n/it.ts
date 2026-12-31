@@ -1,6 +1,5 @@
 export const it = {
   "brand.name": "Briscola!",
-  "brand.tagline": "Gratis, senza pubblicità, con le carte di una volta.",
   "nav.soundOn": "Audio attivo",
   "nav.soundOff": "Audio muto",
   "nav.profile": "Profilo",
@@ -18,7 +17,6 @@ export const it = {
   "landing.feedback": "Feedback",
   "landing.github": "GitHub",
   "landing.githubAria": "Apri il repository GitHub di Briscola! in una nuova scheda",
-  "landing.badge": "Zero pubblicità · Zero account obbligatorio",
 
   "solo.title": "Sfida l'IA (1v1)",
   "solo.opponent": "Avversario",

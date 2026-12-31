@@ -2,7 +2,6 @@ import type { TranslationKey } from "./it";
 
 export const en: Record<TranslationKey, string> = {
   "brand.name": "Briscola!",
-  "brand.tagline": "Free, ad-free, with classic rubber-hose Italian cards.",
   "nav.soundOn": "Sound on",
   "nav.soundOff": "Sound off",
   "nav.profile": "Profile",
@@ -20,7 +19,6 @@ export const en: Record<TranslationKey, string> = {
   "landing.feedback": "Feedback",
   "landing.github": "GitHub",
   "landing.githubAria": "Open the Briscola! GitHub repository in a new tab",
-  "landing.badge": "Zero ads · No signup required",
 
   "solo.title": "Solo vs. AI (1v1)",
   "solo.opponent": "Opponent",
