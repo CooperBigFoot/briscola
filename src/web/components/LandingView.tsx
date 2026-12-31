@@ -26,13 +26,11 @@ export function LandingView({
     <main className="landing-main">
       <div className="landing-poster">
         <section className="hero-copy">
-          <span className="hero-badge">{t(locale, "landing.badge")}</span>
           <img
             className="hero-logo"
             src="/art/logo-briscola.webp"
             alt={t(locale, "brand.name")}
           />
-          <p className="hero-tagline">{t(locale, "brand.tagline")}</p>
 
           <div className="action-stack">
             <button type="button" className="cta-card primary" onClick={onQuickMatch}>

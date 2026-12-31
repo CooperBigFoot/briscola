@@ -216,37 +216,11 @@ textarea:focus-visible {
   gap: 14px;
 }
 
-.hero-badge {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  background: var(--ivory);
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  box-shadow: var(--shadow-sm);
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: var(--felt);
-}
-
 .hero-logo {
   width: min(370px, 84vw);
   height: auto;
   display: block;
   margin-left: -4px;
-}
-
-.hero-tagline {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 600;
-  font-size: clamp(1.06rem, 2vw, 1.3rem);
-  line-height: 1.35;
-  color: var(--ink);
-  max-width: 440px;
 }
 
 .action-stack {
@@ -1737,19 +1711,9 @@ textarea:focus-visible {
     gap: 8px;
   }
 
-  .hero-badge {
-    align-self: center;
-    font-size: 0.7rem;
-    padding: 4px 10px;
-  }
-
   .hero-logo {
     margin-left: 0;
     width: min(200px, 58vw);
-  }
-
-  .hero-tagline {
-    font-size: 0.94rem;
   }
 
   .action-stack {
